@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Egresados por País</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@300;400;500&family=DM+Serif+Display&display=swap');
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: #0f1117;
+    color: #e8e4da;
+    font-family: 'DM Sans', sans-serif;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+  }
+
+  header {
+    text-align: center;
+    margin-bottom: 28px;
+  }
+
+  header h1 {
+    font-family: 'DM Serif Display', serif;
+    font-size: clamp(1.4rem, 3vw, 2rem);
+    font-weight: 400;
+    letter-spacing: 0.01em;
+    color: #f0ebe0;
+    margin-bottom: 6px;
+  }
+
+  header p {
+    font-size: 0.8rem;
+    font-weight: 300;
+    color: #7a7567;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+
+  #map-container {
+    width: 100%;
+    max-width: 960px;
+    position: relative;
+  }
+
+  #map svg { width: 100%; display: block; }
+
+  #tooltip {
+    position: fixed;
+    display: none;
+    background: #1c1e26;
+    border: 1px solid #2e3040;
+    border-radius: 8px;
+    padding: 10px 14px;
+    font-size: 13px;
+    pointer-events: none;
+    z-index: 100;
+    box-shadow: 0 8px 24px rgba(0,0,0,0.5);
+  }
+
+  #tooltip .country-name {
+    font-weight: 500;
+    color: #f0ebe0;
+    margin-bottom: 2px;
+  }
+
+  #tooltip .country-count {
+    color: #a8d4b8;
+    font-weight: 300;
+    font-size: 12px;
+  }
+
+  .legend {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-top: 20px;
+    justify-content: center;
+    flex-wrap: wrap;
+  }
+
+  .legend-label {
+    font-size: 11px;
+    color: #5a5650;
+    font-weight: 300;
+    letter-spacing: 0.05em;
+  }
+
+  .legend-gradient {
+    width: 140px;
+    height: 8px;
+    border-radius: 4px;
+    background: linear-gradient(to right, #1a3a52, #2d7a5e, #a8d4b8);
+  }
+
+  .stats-row {
+    display: flex;
+    gap: 32px;
+    margin-top: 28px;
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+
+  .stat-item {
+    text-align: center;
+  }
+
+  .stat-number {
+    font-family: 'DM Serif Display', serif;
+    font-size: 1.6rem;
+    color: #a8d4b8;
+    display: block;
+    line-height: 1;
+  }
+
+  .stat-desc {
+    font-size: 0.7rem;
+    color: #5a5650;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    margin-top: 4px;
+  }
+
+  .country-path {
+    cursor: default;
+    transition: opacity 0.15s;
+  }
+
+  .country-path.has-data {
+    cursor: pointer;
+  }
+
+  .country-path.has-data:hover {
+    opacity: 0.8;
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>Egresados por País de Residencia</h1>
+  <p>Facultad de Negocios · Distribución Global</p>
+</header>
+
+<div id="map-container">
+  <div id="map"></div>
+  <div class="legend">
+    <span class="legend-label">1</span>
+    <div class="legend-gradient"></div>
+    <span class="legend-label">722</span>
+    <span class="legend-label" style="margin-left:12px; color:#2e3040;">─</span>
+    <span class="legend-label" style="margin-left:4px;">Sin datos</span>
+  </div>
+</div>
+
+<div class="stats-row">
+  <div class="stat-item">
+    <span class="stat-number">750</span>
+    <span class="stat-desc">Egresados totales</span>
+  </div>
+  <div class="stat-item">
+    <span class="stat-number">10</span>
+    <span class="stat-desc">Países</span>
+  </div>
+  <div class="stat-item">
+    <span class="stat-number">96%</span>
+    <span class="stat-desc">En Colombia</span>
+  </div>
+</div>
+
+<div id="tooltip">
+  <div class="country-name" id="tt-name"></div>
+  <div class="country-count" id="tt-count"></div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.8.5/d3.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/topojson/3.0.2/topojson.min.js"></script>
+<script>
+const data = {
+  'Brazil': { count: 1, label: 'Brasil' },
+  'Canada': { count: 2, label: 'Canadá' },
+  'Chile': { count: 1, label: 'Chile' },
+  'Colombia': { count: 722, label: 'Colombia' },
+  'Spain': { count: 4, label: 'España' },
+  'United States of America': { count: 14, label: 'Estados Unidos' },
+  'Ireland': { count: 1, label: 'Irlanda' },
+  'Mexico': { count: 2, label: 'México' },
+  'Panama': { count: 2, label: 'Panamá' },
+  'United Kingdom': { count: 1, label: 'Reino Unido' }
+};
+
+const colorScale = d3.scaleLog()
+  .domain([1, 722])
+  .range(['#1a3a52', '#a8d4b8'])
+  .clamp(true);
+
+const noDataColor = '#1a1c24';
+const strokeColor = 'rgba(255,255,255,0.06)';
+
+const svg = d3.select('#map').append('svg')
+  .attr('viewBox', '0 0 960 500');
+
+const projection = d3.geoNaturalEarth1()
+  .scale(153)
+  .translate([480, 265]);
+
+const path = d3.geoPath(projection);
+const tooltip = document.getElementById('tooltip');
+const ttName = document.getElementById('tt-name');
+const ttCount = document.getElementById('tt-count');
+
+d3.json('https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json').then(world => {
+  const countries = topojson.feature(world, world.objects.countries).features;
+
+  svg.selectAll('path')
+    .data(countries)
+    .join('path')
+    .attr('class', d => {
+      const name = d.properties && d.properties.name;
+      return 'country-path' + (data[name] ? ' has-data' : '');
+    })
+    .attr('d', path)
+    .attr('fill', d => {
+      const name = d.properties && d.properties.name;
+      return data[name] ? colorScale(data[name].count) : noDataColor;
+    })
+    .attr('stroke', strokeColor)
+    .attr('stroke-width', 0.5)
+    .on('mousemove', function(event, d) {
+      const name = d.properties && d.properties.name;
+      if (!data[name]) return;
+      const entry = data[name];
+      ttName.textContent = entry.label;
+      ttCount.textContent = entry.count.toLocaleString('es-CO') + ' egresado' + (entry.count !== 1 ? 's' : '');
+      tooltip.style.display = 'block';
+      tooltip.style.left = (event.clientX + 14) + 'px';
+      tooltip.style.top = (event.clientY - 40) + 'px';
+    })
+    .on('mouseleave', function(event, d) {
+      const name = d.properties && d.properties.name;
+      if (!data[name]) return;
+      tooltip.style.display = 'none';
+    });
+
+  svg.on('mouseleave', () => { tooltip.style.display = 'none'; });
+});
+</script>
+</body>
+</html>
